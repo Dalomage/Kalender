@@ -5927,7 +5927,8 @@ async function renderGcalSection(box, cal) {
         <li>„Mit Google verbinden“ tippen und dein Google-Konto wählen (das, das auf dem Handy eingerichtet ist).</li>
         <li>Google zeigt „Google hat diese App nicht überprüft“. Das liegt daran, dass KalenderKaiser eine private App ist: auf „Erweitert“ und dann „Weiter zu …“ tippen.</li>
         <li>Das Häkchen für den Kalender-Zugriff gesetzt lassen und bestätigen. KalenderKaiser sieht dabei nur die Kalender, die es selbst anlegt, nicht deine übrigen Google-Termine.</li>
-        <li>In der Google-Kalender-App auf dem Handy erscheint der Kalender „${escapeHtml(cal.name || 'KalenderKaiser')}“. Falls nicht: Menü → Einstellungen → Konto → Kalender einblenden. Das Kalender-Widget zeigt die Termine dann mit an.</li>
+        <li>Am Android-Handy den neuen Kalender einmal einschalten: Google-Kalender-App → Menü (☰) → ganz unten „Einstellungen“ → dein Google-Konto (ggf. „Mehr anzeigen“) → „${escapeHtml(cal.name || 'KalenderKaiser')}“ antippen → „Synchronisieren“ einschalten. Danach im Menü „Aktualisieren“ tippen.</li>
+        <li>Jetzt erscheint „${escapeHtml(cal.name || 'KalenderKaiser')}“ im Menü der Google-Kalender-App (Häkchen setzen) und die Termine auch im Kalender-Widget. Das ist nur einmal je Kalender nötig.</li>
       </ol>
       <div class="field-hint">Änderungen hier erscheinen meist nach wenigen Sekunden auf dem Handy. Änderungen direkt im Google-Kalender werden beim nächsten Abgleich überschrieben, also bitte hier ändern.</div>
     </details>`;
@@ -5957,7 +5958,8 @@ async function renderGcalSection(box, cal) {
       </div>
       <button class="btn btn-secondary btn-small" data-gcal-off="${escapeHtml(l.id)}">Trennen</button>
     </div>`).join('');
-  box.innerHTML = intro + rows + `
+  const syncHint = links.length ? `<div class="field-hint" style="margin-top:8px;">Kalender fehlt am Android-Handy? In der Google-Kalender-App unter Einstellungen → Konto → „${escapeHtml(cal.name || 'KalenderKaiser')}“ einmal „Synchronisieren“ einschalten.</div>` : '';
+  box.innerHTML = intro + rows + syncHint + `
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
       <button class="btn btn-small" id="gcal-connect-btn">${icon('link')} ${links.length ? (links.some(l => l.err === 'reauth' || l.err === 'nocal') ? 'Neu verbinden' : 'Weiteres Google-Konto') : 'Mit Google verbinden'}</button>
       ${links.length ? `<button class="btn btn-secondary btn-small" id="gcal-sync-btn">Jetzt übertragen</button>` : ''}
