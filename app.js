@@ -5842,7 +5842,7 @@ function renderFeedSection(box, cal) {
     <details style="margin-top:10px;">
       <summary style="cursor:pointer;">So kommt der Kalender aufs Android-Handy</summary>
       <ol class="field-hint" style="padding-left:1.2rem;line-height:1.5;">
-        <li><strong>Schnell (empfohlen):</strong> App <em>ICSx⁵</em> installieren, auf dem Handy oben „In Kalender-App öffnen“ tippen (oder den Link einfügen) und als Aktualisierung „alle 15 Minuten“ wählen.</li>
+        <li><strong>Schnell (empfohlen):</strong> App <em>ICSx⁵</em> kostenlos über <em>F-Droid</em> (f-droid.org) installieren – im Play Store kostet sie Geld. Dann auf dem Handy oben „In Kalender-App öffnen“ tippen (oder den Link einfügen) und als Aktualisierung „alle 15 Minuten“ wählen.</li>
         <li><strong>Ohne Zusatz-App:</strong> Am PC calendar.google.com öffnen → links „Weitere Kalender“ → „+“ → „Per URL“ → Link einfügen. Google lädt Abos nur etwa alle 8–24 Stunden neu.</li>
         <li>Danach im Google-Kalender auf dem Handy den neuen Kalender einschalten. Das Kalender-Widget zeigt die Termine dann mit an.</li>
       </ol>
