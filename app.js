@@ -640,6 +640,13 @@ function mergeCalendars(snap, source) {
     if (calendars.find(c => c.id === d.id)) return;
     calendars.push({ id: d.id, _source: source, ...d.data() });
   });
+  // Kalender-Abo: einmal pro Sitzung prüfen, ob die Abo-Datei noch zum Stand passt
+  calendars.forEach(c => {
+    if (c.feedToken && !feedCheckedThisSession.has(c.id)) {
+      feedCheckedThisSession.add(c.id);
+      scheduleFeedSync(c.id);
+    }
+  });
 }
 function mergeLists(snap, source) {
   lists = lists.filter(l => l._source !== source);
@@ -3493,6 +3500,7 @@ function setupFullCalendar(container, cal, canEdit) {
   }
 
   unsubs.events = onSnapshot(collection(db, 'calendars', cal.id, 'events'), snap => {
+    if (!snap.metadata.hasPendingWrites) scheduleFeedSync(cal.id);
     // Nur die eigenen Events entfernen — Feiertage und Overlays behalten
     fcInstance.getEvents().forEach(ev => {
       if (!ev.extendedProps._holiday && !ev.extendedProps._overlayCalId) ev.remove();
@@ -3617,6 +3625,10 @@ function openCalendarSettingsModal(cal) {
         <label><input type="checkbox" id="cs-school" ${cal.showSchoolHolidays !== false ? 'checked' : ''} /> Schulferien mit anzeigen</label>
       </div>
       <div style="margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--hairline);">
+        <label style="display:block;font-weight:600;margin-bottom:6px;">Aufs Handy (Kalender-Abo)</label>
+        <div id="cs-feed"></div>
+      </div>
+      <div style="margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--hairline);">
         <button class="btn btn-secondary btn-small" id="export-ics-btn" style="width:100%;">${icon('download')} Als .ics exportieren</button>
         <div class="field-hint" style="text-align:center;margin-top:6px;">Datei in Google/Apple Calendar importieren</div>
       </div>
@@ -3629,6 +3641,7 @@ function openCalendarSettingsModal(cal) {
   `;
   document.body.appendChild(overlay);
   document.getElementById('export-ics-btn').addEventListener('click', () => exportCalendarAsIcs(cal));
+  renderFeedSection(document.getElementById('cs-feed'), cal);
   document.getElementById('cs-state').addEventListener('change', () => {
     const wrap = document.getElementById('cs-school-wrap');
     wrap.style.display = document.getElementById('cs-state').value !== 'none' ? '' : 'none';
@@ -5315,11 +5328,13 @@ function openEventModal(cal, existing, canEdit = true) {
               await Promise.all(copyTargets.map(cid =>
                 addDoc(collection(db, 'calendars', cid, 'events'), { ...payload }).catch(() => {})
               ));
+              copyTargets.forEach(scheduleFeedSync);
             }
           } else {
             await updateDoc(doc(db, 'calendars', cal.id, 'events', existing.id), payload);
             logActivity(cal.householdId, 'updated', 'event', title);
           }
+          scheduleFeedSync(cal.id);
         } catch (err) {
           showToast('Speichern fehlgeschlagen: ' + err.message, { type: 'error' });
         }
@@ -5336,10 +5351,12 @@ function openEventModal(cal, existing, canEdit = true) {
         try {
           await deleteDoc(doc(db, 'calendars', cal.id, 'events', existing.id));
           logActivity(cal.householdId, 'deleted', 'event', existing.title || 'Termin');
+          scheduleFeedSync(cal.id);
           overlay.remove();
           showToast(`Termin „${existing.title || 'Ohne Titel'}" gelöscht`, {
             undo: async () => {
               await setDoc(doc(db, 'calendars', cal.id, 'events', existing.id), backup);
+              scheduleFeedSync(cal.id);
             }
           });
         } catch (err) {
@@ -5441,6 +5458,7 @@ async function handleEventChange(cal, info, kind) {
       allDay: info.event.allDay,
       updatedAt: serverTimestamp()
     });
+    scheduleFeedSync(cal.id);
   } catch (err) {
     showToast('Verschieben fehlgeschlagen: ' + err.message, { type: 'error' });
     info.revert();
@@ -5684,13 +5702,34 @@ function icsFormatDate(d) {
 function icsFormatDateTime(d) {
   return icsFormatDate(d) + 'T' + String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + '00';
 }
+// Zeilen nach RFC 5545 auf 75 Bytes falten (Fortsetzung mit Leerzeichen)
+function icsFold(line) {
+  const enc = new TextEncoder();
+  if (enc.encode(line).length <= 75) return line;
+  const out = [];
+  let cur = '';
+  for (const ch of line) {
+    if (enc.encode(cur + ch).length > (out.length ? 74 : 75)) { out.push(cur); cur = ''; }
+    cur += ch;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
+}
+function icsUtcStamp(d) {
+  return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+}
 function eventsToIcs(cal, events) {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//Kalenderkaiser//DE',
     'CALSCALE:GREGORIAN',
-    `X-WR-CALNAME:${icsEscape(cal.name)}`
+    'METHOD:PUBLISH',
+    `X-WR-CALNAME:${icsEscape(cal.name)}`,
+    'X-WR-TIMEZONE:Europe/Berlin',
+    // Hinweis für Kalender-Apps, wie oft sie das Abo neu laden sollen
+    'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
+    'X-PUBLISHED-TTL:PT1H'
   ];
   const rruleMap = { daily: 'DAILY', weekly: 'WEEKLY', monthly: 'MONTHLY', yearly: 'YEARLY' };
   events.forEach(ev => {
@@ -5699,6 +5738,8 @@ function eventsToIcs(cal, events) {
     if (!startDate) return;
     lines.push('BEGIN:VEVENT');
     lines.push(`UID:${ev.id}@kalenderkaiser.pages.dev`);
+    // DTSTAMP aus der letzten Änderung (stabil, damit unveränderte Kalender nicht neu geschrieben werden)
+    lines.push(`DTSTAMP:${icsUtcStamp(tsToDate(ev.updatedAt) || tsToDate(ev.createdAt) || startDate)}`);
     lines.push(`SUMMARY:${icsEscape(ev.title || '')}`);
     if (ev.allDay) {
       lines.push(`DTSTART;VALUE=DATE:${icsFormatDate(startDate)}`);
@@ -5713,7 +5754,126 @@ function eventsToIcs(cal, events) {
     lines.push('END:VEVENT');
   });
   lines.push('END:VCALENDAR');
-  return lines.join('\r\n');
+  return lines.map(icsFold).join('\r\n');
+}
+
+// ── Kalender-Abo (ICS-Feed, 2026-12-19) ───────────────────────
+// Die App schreibt bei jeder Änderung eine fertige Kalenderdatei nach icsFeeds/<token>.
+// Der Worker liefert sie unter FEED_BASE/<token>.ics aus; Handy-Kalender abonnieren diese Adresse.
+const FEED_BASE = 'https://kalender-api.thunkdarts.workers.dev/feed/';
+const FEED_MAX_CHARS = 900000; // Firestore-Dokument höchstens 1 MiB
+const feedTimers = {};
+const feedCheckedThisSession = new Set();
+function feedUrl(token) { return FEED_BASE + token + '.ics'; }
+function newFeedToken() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  const buf = new Uint8Array(40);
+  crypto.getRandomValues(buf);
+  return Array.from(buf, b => alphabet[b % alphabet.length]).join('');
+}
+async function sha256Hex(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+}
+function scheduleFeedSync(calId) {
+  const cal = calendars.find(c => c.id === calId);
+  if (!cal?.feedToken || !currentUser) return;
+  const hh = cal.householdId ? households.find(h => h.id === cal.householdId) : null;
+  if (!canEditCalendar(cal, hh)) return; // nur wer schreiben darf, darf das Abo aktualisieren
+  clearTimeout(feedTimers[calId]);
+  feedTimers[calId] = setTimeout(() => {
+    syncFeed(cal).catch(err => console.warn('Kalender-Abo nicht aktualisiert', err));
+  }, 2500);
+}
+async function buildFeedIcs(cal) {
+  const snap = await getDocs(collection(db, 'calendars', cal.id, 'events'));
+  const events = [];
+  snap.forEach(d => events.push({ id: d.id, ...d.data() }));
+  let ics = eventsToIcs(cal, events);
+  if (ics.length > FEED_MAX_CHARS) {
+    // Sehr große Kalender: alte, nicht wiederholte Termine (älter als ein Jahr) weglassen
+    const cutoff = addDays(new Date(), -365);
+    ics = eventsToIcs(cal, events.filter(ev => (ev.recurrence && ev.recurrence !== 'none') || (tsToDate(ev.end) || tsToDate(ev.start)) >= cutoff));
+  }
+  return ics;
+}
+async function syncFeed(cal, force = false) {
+  if (!cal.feedToken) return;
+  const ics = await buildFeedIcs(cal);
+  const hash = await sha256Hex(ics);
+  if (!force) {
+    const cur = await getDoc(doc(db, 'icsFeeds', cal.feedToken));
+    if (cur.exists() && cur.data().hash === hash) return;
+  }
+  await setDoc(doc(db, 'icsFeeds', cal.feedToken), { calId: cal.id, ics, hash, updatedAt: serverTimestamp() });
+}
+async function enableFeed(cal) {
+  const token = newFeedToken();
+  const old = cal.feedToken;
+  await updateDoc(doc(db, 'calendars', cal.id), { feedToken: token });
+  cal.feedToken = token;
+  await syncFeed(cal, true);
+  if (old) await deleteDoc(doc(db, 'icsFeeds', old)).catch(() => {});
+  return token;
+}
+function renderFeedSection(box, cal) {
+  if (!box) return;
+  if (!cal.feedToken) {
+    box.innerHTML = `
+      <div class="field-hint" style="margin-bottom:8px;">Termine dieses Kalenders erscheinen automatisch im Kalender deines Handys und in dessen Widget. Du trägst nur noch hier ein.</div>
+      <button class="btn btn-secondary btn-small" id="feed-on-btn" style="width:100%;">${icon('link')} Abo-Link erstellen</button>`;
+    box.querySelector('#feed-on-btn').addEventListener('click', async e => {
+      e.target.disabled = true;
+      try { await enableFeed(cal); renderFeedSection(box, cal); }
+      catch (err) { showToast('Abo-Link konnte nicht erstellt werden: ' + err.message, { type: 'error' }); e.target.disabled = false; }
+    });
+    return;
+  }
+  const url = feedUrl(cal.feedToken);
+  const webcal = url.replace(/^https:/, 'webcal:');
+  box.innerHTML = `
+    <div class="field">
+      <input type="text" id="feed-url" readonly value="${escapeHtml(url)}" style="font-size:12px;" />
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-small" id="feed-copy-btn">${icon('copy')} Link kopieren</button>
+      <a class="btn btn-secondary btn-small" href="${escapeHtml(webcal)}">In Kalender-App öffnen</a>
+    </div>
+    <details style="margin-top:10px;">
+      <summary style="cursor:pointer;">So kommt der Kalender aufs Android-Handy</summary>
+      <ol class="field-hint" style="padding-left:1.2rem;line-height:1.5;">
+        <li><strong>Schnell (empfohlen):</strong> App <em>ICSx⁵</em> installieren, auf dem Handy oben „In Kalender-App öffnen“ tippen (oder den Link einfügen) und als Aktualisierung „alle 15 Minuten“ wählen.</li>
+        <li><strong>Ohne Zusatz-App:</strong> Am PC calendar.google.com öffnen → links „Weitere Kalender“ → „+“ → „Per URL“ → Link einfügen. Google lädt Abos nur etwa alle 8–24 Stunden neu.</li>
+        <li>Danach im Google-Kalender auf dem Handy den neuen Kalender einschalten. Das Kalender-Widget zeigt die Termine dann mit an.</li>
+      </ol>
+      <div class="field-hint">Der Link ist geheim: Wer ihn kennt, kann die Termine lesen (nicht ändern). Änderungen hier erscheinen nach dem nächsten Abruf auf dem Handy.</div>
+    </details>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+      <button class="btn btn-secondary btn-small" id="feed-new-btn">Neuen Link erzeugen</button>
+      <button class="btn btn-secondary btn-small" id="feed-off-btn">Abo beenden</button>
+    </div>`;
+  box.querySelector('#feed-copy-btn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(url); showToast('Abo-Link kopiert', { type: 'success' }); }
+    catch { box.querySelector('#feed-url').select(); }
+  });
+  box.querySelector('#feed-new-btn').addEventListener('click', async e => {
+    if (!confirm('Neuen Link erzeugen? Der alte Link hört dann auf zu funktionieren, Handys mit dem alten Abo bekommen keine Termine mehr.')) return;
+    e.target.disabled = true;
+    try { await enableFeed(cal); renderFeedSection(box, cal); showToast('Neuer Abo-Link erstellt', { type: 'success' }); }
+    catch (err) { showToast('Fehlgeschlagen: ' + err.message, { type: 'error' }); e.target.disabled = false; }
+  });
+  box.querySelector('#feed-off-btn').addEventListener('click', async e => {
+    if (!confirm('Abo beenden? Der Link hört auf zu funktionieren.')) return;
+    e.target.disabled = true;
+    try { await disableFeed(cal); renderFeedSection(box, cal); showToast('Abo beendet', { type: 'success' }); }
+    catch (err) { showToast('Fehlgeschlagen: ' + err.message, { type: 'error' }); e.target.disabled = false; }
+  });
+}
+async function disableFeed(cal) {
+  const old = cal.feedToken;
+  if (old) await deleteDoc(doc(db, 'icsFeeds', old)).catch(() => {});
+  await updateDoc(doc(db, 'calendars', cal.id), { feedToken: deleteField() });
+  delete cal.feedToken;
 }
 async function exportCalendarAsIcs(cal) {
   try {

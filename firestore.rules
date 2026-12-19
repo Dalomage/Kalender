@@ -55,6 +55,39 @@ service cloud.firestore {
         && resource.data.owner == request.auth.uid;
     }
 
+    // ── Kalender-Abo (2026-12-19) ─────────────────────────────
+    // Doc-ID = geheimer Token (40 Zeichen). Inhalt: fertige .ics-Datei, die die App schreibt.
+    // Lesen nur einzeln per Token (für den Abo-Worker), nie als Liste.
+    // Schreiben nur, wer den Kalender bearbeiten darf, und nur für den Token, der im Kalender steht.
+    match /icsFeeds/{token} {
+      function feedCal(calId) {
+        return get(/databases/$(database)/documents/calendars/$(calId)).data;
+      }
+      function canWriteFeed(calId) {
+        let c = feedCal(calId);
+        return request.auth != null && (
+          (request.auth.uid in c.members && c.members[request.auth.uid] in ['owner','editor'])
+          || ('householdId' in c && c.householdId != null
+            && exists(/databases/$(database)/documents/households/$(c.householdId))
+            && request.auth.uid in get(/databases/$(database)/documents/households/$(c.householdId)).data.members)
+        );
+      }
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if token.size() >= 32
+        && request.resource.data.keys().hasOnly(['calId', 'ics', 'hash', 'updatedAt'])
+        && request.resource.data.calId is string
+        && request.resource.data.ics is string
+        && request.resource.data.ics.size() < 1000000
+        && exists(/databases/$(database)/documents/calendars/$(request.resource.data.calId))
+        && feedCal(request.resource.data.calId).get('feedToken', '') == token
+        && canWriteFeed(request.resource.data.calId)
+        && (resource == null || resource.data.calId == request.resource.data.calId);
+      allow delete: if request.auth != null
+        && exists(/databases/$(database)/documents/calendars/$(resource.data.calId))
+        && canWriteFeed(resource.data.calId);
+    }
+
     match /calendars/{calId} {
       function isDirectMember() {
         return request.auth != null

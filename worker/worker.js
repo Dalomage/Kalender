@@ -249,12 +249,51 @@ async function handlePhoto(request, env, origin) {
   }, {}, origin);
 }
 
+// ── Kalender-Abo (2026-12-19) ─────────────────────────────────
+// GET /feed/<token>.ics → fertige Kalenderdatei aus Firestore (icsFeeds/<token>), die die App bei
+// jeder Änderung neu schreibt. Der Token ist das Geheimnis (32+ Zeichen, nicht ratbar); die
+// Firestore-Regeln erlauben nur das Lesen genau dieses Dokuments, keine Liste.
+const FIRESTORE_DOC = 'https://firestore.googleapis.com/v1/projects/kalender-fd0ad/databases/(default)/documents/icsFeeds/';
+const FEED_TOKEN_RE = /^\/feed\/([A-Za-z0-9]{32,64})(?:\.ics)?$/;
+
+export async function handleFeed(token, ctx, fetchFn = fetch) {
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  const cacheKey = new Request(`https://kalender-feed.cache/${token}`);
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+  }
+  let res;
+  try {
+    res = await fetchFn(FIRESTORE_DOC + token, { headers: { Referer: 'https://kalenderkaiser.pages.dev/' } });
+  } catch {
+    return new Response('Kalender gerade nicht erreichbar', { status: 503, headers: { 'Retry-After': '300' } });
+  }
+  if (res.status === 404 || res.status === 403) return new Response('Kalender-Abo nicht gefunden', { status: 404 });
+  if (!res.ok) return new Response('Kalender gerade nicht erreichbar', { status: 503, headers: { 'Retry-After': '300' } });
+  const doc = await res.json().catch(() => null);
+  const ics = doc?.fields?.ics?.stringValue;
+  if (typeof ics !== 'string' || !ics.startsWith('BEGIN:VCALENDAR')) return new Response('Kalender-Abo nicht gefunden', { status: 404 });
+  const out = new Response(ics, {
+    headers: {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Content-Disposition': 'inline; filename="kalenderkaiser.ics"',
+      'Cache-Control': 'public, max-age=300',
+      'X-Robots-Tag': 'noindex',
+    },
+  });
+  if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, out.clone()));
+  return out;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get('Origin') || '';
     const { pathname } = new URL(request.url);
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    const feed = FEED_TOKEN_RE.exec(pathname);
+    if (feed && (request.method === 'GET' || request.method === 'HEAD')) return handleFeed(feed[1], ctx);
     if (pathname === '/recipe' && request.method === 'GET') return handleRecipe(request, ctx, origin);
     if (pathname === '/photo-ingredients' && request.method === 'POST') return handlePhoto(request, env, origin);
     if (pathname === '/health') return json({ ok: true, photo: !!env.AI, rateLimit: !!env.RATE_LIMIT }, {}, origin);
