@@ -1,4 +1,6 @@
 name = "kalender-api"
+# Persönliches Cloudflare-Konto (Subdomain thunkdarts) – verhindert Deploy ins falsche Konto
+account_id = "84c109c54ce26a727cf4a151cc450dce"
 main = "worker.js"
 compatibility_date = "2026-10-01"
 compatibility_flags = ["nodejs_compat"]
@@ -20,4 +22,4 @@ crons = ["*/15 * * * *"]
 
 # OAuth-Client-ID (öffentlich). Geheim per `wrangler secret put`: GOOGLE_CLIENT_SECRET, GCAL_KEY
 [vars]
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "164869510524-3f5r3430fnc1tl7t3olkb4dmfrpjske2.apps.googleusercontent.com"
