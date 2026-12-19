@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Datenschutz – KalenderKaiser</title>
+  <link rel="icon" href="logo.svg" />
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; line-height: 1.6; color: #1f2328; background: #fbfbfa; }
+    h1 { font-size: 1.6rem; font-weight: 600; margin: 0 0 .25rem; }
+    h2 { font-size: 1.1rem; font-weight: 600; margin: 2rem 0 .5rem; }
+    p, li { font-size: 1rem; }
+    .meta { color: #656d76; font-size: .9rem; margin: 0 0 2rem; }
+    a { color: #0b5cad; }
+    @media (prefers-color-scheme: dark) { body { background: #161718; color: #e6e7e8; } .meta { color: #9aa0a6; } a { color: #7cb7ff; } }
+  </style>
+</head>
+<body>
+  <h1>Datenschutz</h1>
+  <p class="meta">KalenderKaiser · Stand 19. Dezember 2026</p>
+
+  <p>KalenderKaiser ist ein privater Familienkalender. Er ist nicht für die Öffentlichkeit gedacht und wird nicht gewerblich betrieben. Diese Seite erklärt, welche Daten dabei anfallen, wo sie liegen und wie du sie löschen kannst.</p>
+
+  <h2>Verantwortlich</h2>
+  <p>Clemens-Jonas Kaiser, E-Mail: <a href="mailto:Clemens-Jonas.Kaiser@gmx.de">Clemens-Jonas.Kaiser@gmx.de</a></p>
+
+  <h2>Welche Daten gespeichert werden</h2>
+  <ul>
+    <li><strong>Konto:</strong> E-Mail-Adresse und Anzeigename für die Anmeldung (Google Firebase Authentication).</li>
+    <li><strong>Inhalte:</strong> Kalender, Termine, Listen, Notizen und Haushalte, die du anlegst (Google Firebase Firestore).</li>
+    <li><strong>Rezept- und Foto-Import:</strong> Wenn du eine Rezept-Adresse oder ein Foto importierst, verarbeitet unser Server bei Cloudflare die Adresse bzw. das Bild, um die Zutaten auszulesen. Fotos werden nicht gespeichert. Für ein Tageslimit wird kurzzeitig ein Zähler je IP-Adresse geführt.</li>
+    <li><strong>Wetter und Feiertage:</strong> Für Wetter und Ferien fragt die App Open-Meteo und OpenHolidays an (ohne Konto-Daten).</li>
+  </ul>
+
+  <h2>Verbindung mit dem Google-Kalender</h2>
+  <p>Wenn du einen Kalender „Mit Google verbindest“, passiert Folgendes:</p>
+  <ul>
+    <li>KalenderKaiser bekommt von Google nur das Recht, <strong>eigene Kalender anzulegen und deren Termine zu verwalten</strong> (Berechtigung <code>calendar.app.created</code>), sowie deine E-Mail-Adresse, um die Verbindung anzuzeigen. Deine übrigen Google-Kalender und Termine kann KalenderKaiser nicht lesen.</li>
+    <li>Die Termine des verbundenen Kalenders werden in einen neuen Kalender in deinem Google-Konto geschrieben und bei Änderungen aktualisiert.</li>
+    <li>Der Zugangsschlüssel von Google wird verschlüsselt auf unserem Server bei Cloudflare gespeichert, zusammen mit deiner E-Mail-Adresse und dem Zeitpunkt der letzten Übertragung.</li>
+    <li>Daten aus deinem Google-Konto werden nicht weitergegeben, nicht verkauft und für nichts anderes verwendet als diese Übertragung. Die Nutzung entspricht der <a href="https://developers.google.com/terms/api-services-user-data-policy">Richtlinie zu Nutzerdaten für Google API-Dienste</a>, einschließlich der Anforderungen zur eingeschränkten Nutzung.</li>
+  </ul>
+
+  <h2>Kalender-Abo-Link</h2>
+  <p>Wenn du einen Abo-Link erstellst, liegt eine Kopie der Termine dieses Kalenders unter einer geheimen Adresse. Wer den Link kennt, kann die Termine lesen. Du kannst den Link jederzeit neu erzeugen oder das Abo beenden. Dann ist die alte Adresse nicht mehr gültig.</p>
+
+  <h2>Löschen</h2>
+  <ul>
+    <li>Termine, Listen und Kalender löschst du direkt in der App.</li>
+    <li>Die Google-Verbindung trennst du in den Kalender-Einstellungen unter „Trennen“. Dabei wird der übertragene Kalender aus deinem Google-Konto entfernt und der Zugangsschlüssel gelöscht und bei Google widerrufen. Du kannst den Zugriff auch unter <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a> entziehen.</li>
+    <li>Für das Löschen deines Kontos oder Fragen schreib eine E-Mail an die oben genannte Adresse.</li>
+  </ul>
+
+  <h2>Deine Rechte</h2>
+  <p>Du kannst Auskunft über deine gespeicherten Daten verlangen sowie Berichtigung, Löschung und Einschränkung der Verarbeitung. Du hast außerdem das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren.</p>
+
+  <p style="margin-top:2.5rem;"><a href="./">Zurück zu KalenderKaiser</a></p>
+</body>
+</html>
