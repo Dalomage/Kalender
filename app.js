@@ -3625,8 +3625,12 @@ function openCalendarSettingsModal(cal) {
         <label><input type="checkbox" id="cs-school" ${cal.showSchoolHolidays !== false ? 'checked' : ''} /> Schulferien mit anzeigen</label>
       </div>
       <div style="margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--hairline);">
-        <label style="display:block;font-weight:600;margin-bottom:6px;">Aufs Handy (Kalender-Abo)</label>
-        <div id="cs-feed"></div>
+        <label style="display:block;font-weight:600;margin-bottom:6px;">Aufs Handy (Google-Kalender)</label>
+        <div id="cs-gcal"></div>
+        <details style="margin-top:12px;">
+          <summary style="cursor:pointer;">Andere Kalender-Apps (Abo-Link)</summary>
+          <div id="cs-feed" style="margin-top:8px;"></div>
+        </details>
       </div>
       <div style="margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--hairline);">
         <button class="btn btn-secondary btn-small" id="export-ics-btn" style="width:100%;">${icon('download')} Als .ics exportieren</button>
@@ -3642,6 +3646,7 @@ function openCalendarSettingsModal(cal) {
   document.body.appendChild(overlay);
   document.getElementById('export-ics-btn').addEventListener('click', () => exportCalendarAsIcs(cal));
   renderFeedSection(document.getElementById('cs-feed'), cal);
+  renderGcalSection(document.getElementById('cs-gcal'), cal);
   document.getElementById('cs-state').addEventListener('change', () => {
     const wrap = document.getElementById('cs-school-wrap');
     wrap.style.display = document.getElementById('cs-state').value !== 'none' ? '' : 'none';
@@ -5806,6 +5811,7 @@ async function syncFeed(cal, force = false) {
     if (cur.exists() && cur.data().hash === hash) return;
   }
   await setDoc(doc(db, 'icsFeeds', cal.feedToken), { calId: cal.id, ics, hash, updatedAt: serverTimestamp() });
+  gcalPing(cal.feedToken);
 }
 async function enableFeed(cal) {
   const token = newFeedToken();
@@ -5813,7 +5819,10 @@ async function enableFeed(cal) {
   await updateDoc(doc(db, 'calendars', cal.id), { feedToken: token });
   cal.feedToken = token;
   await syncFeed(cal, true);
-  if (old) await deleteDoc(doc(db, 'icsFeeds', old)).catch(() => {});
+  if (old) {
+    await gcalPost('/gcal/rekey', { from: old, to: token }).catch(err => console.warn('Google-Verbindung nicht umgezogen', err));
+    await deleteDoc(doc(db, 'icsFeeds', old)).catch(() => {});
+  }
   return token;
 }
 function renderFeedSection(box, cal) {
@@ -5871,10 +5880,124 @@ function renderFeedSection(box, cal) {
 }
 async function disableFeed(cal) {
   const old = cal.feedToken;
+  if (old) await gcalPost('/gcal/disconnect', { feed: old, all: true }).catch(() => {});
   if (old) await deleteDoc(doc(db, 'icsFeeds', old)).catch(() => {});
   await updateDoc(doc(db, 'calendars', cal.id), { feedToken: deleteField() });
   delete cal.feedToken;
 }
+// ── Google-Kalender-Übertragung (2026-12-19) ──────────────────
+// Der Worker schreibt die Termine aus der Abo-Datei in einen eigenen Kalender im Google-Konto.
+// Damit erscheinen sie ohne Zusatz-App im Handy-Kalender und dessen Widget (meist in Sekunden).
+async function gcalPost(path, body) {
+  const res = await fetch(WORKER_URL + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || 'Server ' + res.status);
+  return j;
+}
+function gcalPing(feed) {
+  if (!feed) return;
+  gcalPost('/gcal/sync', { feed }).catch(err => console.warn('Google-Kalender nicht angestoßen', err));
+}
+const GCAL_ERR_TEXT = {
+  reauth: 'Zugriff abgelaufen oder in Google entzogen. Bitte neu verbinden.',
+  nocal: 'Der Kalender wurde in Google gelöscht. Bitte neu verbinden.',
+  nofeed: 'Abo fehlt. Bitte neu verbinden.',
+  partial: 'Einige Termine kamen nicht an. Der nächste Versuch läuft automatisch.',
+};
+async function startGcalConnect(cal, btn) {
+  btn.disabled = true;
+  try {
+    if (!cal.feedToken) await enableFeed(cal);
+    else await syncFeed(cal);
+    location.href = `${WORKER_URL}/gcal/start?feed=${encodeURIComponent(cal.feedToken)}&return=${encodeURIComponent(location.origin)}`;
+  } catch (err) {
+    showToast('Verbinden nicht möglich: ' + err.message, { type: 'error' });
+    btn.disabled = false;
+  }
+}
+async function renderGcalSection(box, cal) {
+  if (!box) return;
+  const hh = cal.householdId ? households.find(h => h.id === cal.householdId) : null;
+  const canEdit = canEditCalendar(cal, hh);
+  const intro = `<div class="field-hint" style="margin-bottom:8px;">Die Termine dieses Kalenders landen als eigener Kalender in deinem Google-Konto. Damit erscheinen sie im Kalender und im Kalender-Widget deines Handys, ohne Zusatz-App. Du trägst nur noch hier ein.</div>`;
+  const help = `
+    <details style="margin-top:10px;">
+      <summary style="cursor:pointer;">So geht's</summary>
+      <ol class="field-hint" style="padding-left:1.2rem;line-height:1.5;">
+        <li>„Mit Google verbinden“ tippen und dein Google-Konto wählen (das, das auf dem Handy eingerichtet ist).</li>
+        <li>Google zeigt „Google hat diese App nicht überprüft“. Das liegt daran, dass KalenderKaiser eine private App ist: auf „Erweitert“ und dann „Weiter zu …“ tippen.</li>
+        <li>Das Häkchen für den Kalender-Zugriff gesetzt lassen und bestätigen. KalenderKaiser sieht dabei nur die Kalender, die es selbst anlegt, nicht deine übrigen Google-Termine.</li>
+        <li>In der Google-Kalender-App auf dem Handy erscheint der Kalender „${escapeHtml(cal.name || 'KalenderKaiser')}“. Falls nicht: Menü → Einstellungen → Konto → Kalender einblenden. Das Kalender-Widget zeigt die Termine dann mit an.</li>
+      </ol>
+      <div class="field-hint">Änderungen hier erscheinen meist nach wenigen Sekunden auf dem Handy. Änderungen direkt im Google-Kalender werden beim nächsten Abgleich überschrieben, also bitte hier ändern.</div>
+    </details>`;
+  if (!cal.feedToken) {
+    box.innerHTML = intro + (canEdit
+      ? `<button class="btn btn-small" id="gcal-connect-btn" style="width:100%;">${icon('link')} Mit Google verbinden</button>${help}`
+      : `<div class="field-hint">Nur wer den Kalender bearbeiten darf, kann ihn mit Google verbinden.</div>`);
+    box.querySelector('#gcal-connect-btn')?.addEventListener('click', e => startGcalConnect(cal, e.currentTarget));
+    return;
+  }
+  box.innerHTML = intro + `<div class="field-hint">Verbindungen werden geladen …</div>`;
+  let links = [];
+  try {
+    const res = await fetch(`${WORKER_URL}/gcal/status?feed=${encodeURIComponent(cal.feedToken)}`);
+    const j = await res.json();
+    if (!res.ok) throw new Error(j.error || 'Server ' + res.status);
+    links = j.links || [];
+  } catch (err) {
+    box.innerHTML = intro + `<div class="msg msg-error">Status nicht abrufbar: ${escapeHtml(err.message)}</div>`;
+    return;
+  }
+  const rows = links.map(l => `
+    <div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--hairline);">
+      <div style="flex:1;min-width:0;">
+        <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${icon(l.err && l.err !== 'partial' ? 'alert' : 'check')} ${escapeHtml(l.email || 'Google-Konto')}</div>
+        <div class="field-hint" style="margin:0;">${l.err ? escapeHtml(GCAL_ERR_TEXT[l.err] || 'Fehler') : (l.at ? `${l.cnt} Termine · übertragen ${escapeHtml(timeAgo(new Date(l.at)))}` : 'Erste Übertragung läuft …')}</div>
+      </div>
+      <button class="btn btn-secondary btn-small" data-gcal-off="${escapeHtml(l.id)}">Trennen</button>
+    </div>`).join('');
+  box.innerHTML = intro + rows + `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+      <button class="btn btn-small" id="gcal-connect-btn">${icon('link')} ${links.length ? (links.some(l => l.err === 'reauth' || l.err === 'nocal') ? 'Neu verbinden' : 'Weiteres Google-Konto') : 'Mit Google verbinden'}</button>
+      ${links.length ? `<button class="btn btn-secondary btn-small" id="gcal-sync-btn">Jetzt übertragen</button>` : ''}
+    </div>` + help;
+  box.querySelector('#gcal-connect-btn').addEventListener('click', e => startGcalConnect(cal, e.currentTarget));
+  box.querySelector('#gcal-sync-btn')?.addEventListener('click', async e => {
+    e.currentTarget.disabled = true;
+    try {
+      if (canEdit) await syncFeed(cal);
+      const j = await gcalPost('/gcal/sync', { feed: cal.feedToken, force: true });
+      const bad = (j.results || []).filter(r => r.status !== 'ok' && r.status !== 'unchanged');
+      showToast(bad.length ? 'Nicht alles übertragen, Details in der Liste' : 'Mit Google abgeglichen', { type: bad.length ? 'error' : 'success' });
+    } catch (err) { showToast('Übertragen fehlgeschlagen: ' + err.message, { type: 'error' }); }
+    renderGcalSection(box, cal);
+  });
+  box.querySelectorAll('[data-gcal-off]').forEach(btn => btn.addEventListener('click', async () => {
+    if (!confirm('Verbindung trennen? Der Kalender wird aus diesem Google-Konto entfernt. In KalenderKaiser bleibt alles erhalten.')) return;
+    btn.disabled = true;
+    try { await gcalPost('/gcal/disconnect', { feed: cal.feedToken, link: btn.dataset.gcalOff }); showToast('Verbindung getrennt', { type: 'success' }); }
+    catch (err) { showToast('Trennen fehlgeschlagen: ' + err.message, { type: 'error' }); }
+    renderGcalSection(box, cal);
+  }));
+}
+// Rückkehr von der Google-Anmeldung (?gcal=…)
+(function handleGcalReturn() {
+  const p = new URLSearchParams(location.search);
+  const r = p.get('gcal');
+  if (!r) return;
+  p.delete('gcal');
+  history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '') + location.hash);
+  const msg = {
+    ok: ['Mit Google verbunden. Die Termine erscheinen gleich im Google-Kalender.', 'success'],
+    abgebrochen: ['Google-Verbindung abgebrochen', ''],
+    rechte: ['Ohne Kalender-Zugriff geht es nicht. Bitte erneut verbinden und das Häkchen gesetzt lassen.', 'error'],
+    'kein-abo': ['Verbindung fehlgeschlagen: Abo nicht gefunden', 'error'],
+    'zu-viele': ['Zu viele Google-Konten für diesen Kalender', 'error'],
+  }[r] || ['Google-Verbindung fehlgeschlagen. Bitte erneut versuchen.', 'error'];
+  setTimeout(() => showToast(msg[0], msg[1] ? { type: msg[1] } : {}), 600);
+})();
+
 async function exportCalendarAsIcs(cal) {
   try {
     const snap = await getDocs(collection(db, 'calendars', cal.id, 'events'));

@@ -2,6 +2,8 @@
 // Routen:
 //   GET  /recipe?url=<rezept-url>     → { name, ingredients:[{qty,text}], servings, image } (30d Edge-Cache)
 //   POST /photo-ingredients            → { dish, ingredients:[{qty,text}] } via Cloudflare Workers AI (kostenlos)
+//   GET  /feed/<token>.ics             → Kalender-Abo (ICS)
+//   /gcal/*                            → Übertragung in den Google-Kalender (siehe gcal.js)
 //   GET  /health                       → Status
 //
 // Sicherheit / Kosten:
@@ -11,6 +13,8 @@
 //     Workers AI: 10.000 Neuronen/Tag frei; im Workers-Free-Tarif gibt es bei
 //     Überschreitung einen Fehler statt Kosten.
 //   - CORS: nur die eigenen Domains (inkl. Cloudflare-Vorschauen)
+
+import { handleGcal, scheduledGcal } from './gcal.js';
 
 const ORIGIN_RE = /^https:\/\/([a-z0-9-]+\.)?kalenderkaiser\.pages\.dev$/;
 const DEV_ORIGINS = new Set([
@@ -296,7 +300,11 @@ export default {
     if (feed && (request.method === 'GET' || request.method === 'HEAD')) return handleFeed(feed[1], ctx);
     if (pathname === '/recipe' && request.method === 'GET') return handleRecipe(request, ctx, origin);
     if (pathname === '/photo-ingredients' && request.method === 'POST') return handlePhoto(request, env, origin);
-    if (pathname === '/health') return json({ ok: true, photo: !!env.AI, rateLimit: !!env.RATE_LIMIT }, {}, origin);
+    if (pathname.startsWith('/gcal/')) return handleGcal(request, env, ctx, { origin, isAllowedOrigin, json });
+    if (pathname === '/health') return json({ ok: true, photo: !!env.AI, rateLimit: !!env.RATE_LIMIT, gcal: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GCAL_KEY) }, {}, origin);
     return json({ error: 'not found' }, { status: 404 }, origin);
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(scheduledGcal(env));
   },
 };

@@ -13,3 +13,11 @@ id = "ab6d7848c844436b9eadf36422c521ad"
 # im Workers-Free-Tarif bei Überschreitung Fehler statt Kosten)
 [ai]
 binding = "AI"
+
+# Google-Kalender-Übertragung (gcal.js): Abgleich alle 15 Min. als Rückfallebene
+[triggers]
+crons = ["*/15 * * * *"]
+
+# OAuth-Client-ID (öffentlich). Geheim per `wrangler secret put`: GOOGLE_CLIENT_SECRET, GCAL_KEY
+[vars]
+GOOGLE_CLIENT_ID = ""
