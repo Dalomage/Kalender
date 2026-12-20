@@ -3376,18 +3376,16 @@ function openCalendar(cal) {
         </div>
       ` : ''}
       <div id="fc-container"></div>
-      ${cal.owner === currentUser.uid ? `
+      ${canEditCalendar(cal, hh) ? `
         <div class="detail-actions end">
-          <button class="btn btn-secondary btn-small" id="cal-settings-btn">${icon('settings')} Kalender-Einstellungen</button>
+          <button class="btn btn-secondary btn-small" id="cal-settings-btn">${icon('settings')} ${cal.owner === currentUser.uid ? 'Kalender-Einstellungen' : 'Aufs Handy & Export'}</button>
         </div>
       ` : ''}
     </main>
   `;
   wireLogout();
   $('back-btn').addEventListener('click', () => hh ? openHousehold(hh) : goHome());
-  if (cal.owner === currentUser.uid) {
-    $('cal-settings-btn').addEventListener('click', () => openCalendarSettingsModal(cal));
-  }
+  $('cal-settings-btn')?.addEventListener('click', () => openCalendarSettingsModal(cal));
 
   // Zusätzliche Kalender ein-/ausblenden
   appEl.querySelectorAll('[data-overlay-cal]').forEach(cb => {
@@ -3583,6 +3581,9 @@ function canEditCalendar(cal, hh) {
 
 // ── Kalender-Einstellungen (Owner) ────────────────────────────
 function openCalendarSettingsModal(cal) {
+  // Name, Zuordnung, Farbe, Feiertage und Löschen nur für den Ersteller;
+  // alle, die bearbeiten dürfen, bekommen „Aufs Handy“ und den Export.
+  const isOwner = cal.owner === currentUser.uid;
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   const hhOptions = households.map(h =>
@@ -3590,8 +3591,9 @@ function openCalendarSettingsModal(cal) {
   ).join('');
   overlay.innerHTML = `
     <div class="modal">
-      <h2>Kalender-Einstellungen</h2>
+      <h2>${isOwner ? 'Kalender-Einstellungen' : `„${escapeHtml(cal.name)}“ aufs Handy`}</h2>
       <div id="modal-msg"></div>
+      ${isOwner ? `
       <div class="field">
         <label>Name</label>
         <input type="text" id="cs-name" value="${escapeHtml(cal.name)}" />
@@ -3624,7 +3626,8 @@ function openCalendarSettingsModal(cal) {
       <div class="field field-inline" id="cs-school-wrap" style="${cal.holidayState && cal.holidayState !== 'none' ? '' : 'display:none;'}">
         <label><input type="checkbox" id="cs-school" ${cal.showSchoolHolidays !== false ? 'checked' : ''} /> Schulferien mit anzeigen</label>
       </div>
-      <div style="margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--hairline);">
+      ` : ''}
+      <div style="${isOwner ? 'margin-top:1.25rem;padding-top:1.25rem;border-top:1px solid var(--hairline);' : ''}">
         <label style="display:block;font-weight:600;margin-bottom:6px;">Aufs Handy (Google-Kalender)</label>
         <div id="cs-gcal"></div>
         <details style="margin-top:12px;">
@@ -3637,9 +3640,9 @@ function openCalendarSettingsModal(cal) {
         <div class="field-hint" style="text-align:center;margin-top:6px;">Datei in Google/Apple Calendar importieren</div>
       </div>
       <div class="modal-actions">
-        <button class="btn btn-secondary" id="cancel-btn">Abbrechen</button>
-        <button class="btn btn-danger" id="delete-btn">Löschen</button>
-        <button class="btn" id="save-btn">Speichern</button>
+        <button class="btn btn-secondary" id="cancel-btn">${isOwner ? 'Abbrechen' : 'Schließen'}</button>
+        ${isOwner ? `<button class="btn btn-danger" id="delete-btn">Löschen</button>
+        <button class="btn" id="save-btn">Speichern</button>` : ''}
       </div>
     </div>
   `;
@@ -3647,6 +3650,9 @@ function openCalendarSettingsModal(cal) {
   document.getElementById('export-ics-btn').addEventListener('click', () => exportCalendarAsIcs(cal));
   renderFeedSection(document.getElementById('cs-feed'), cal);
   renderGcalSection(document.getElementById('cs-gcal'), cal);
+  $('cancel-btn').addEventListener('click', () => overlay.remove());
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+  if (!isOwner) return;
   document.getElementById('cs-state').addEventListener('change', () => {
     const wrap = document.getElementById('cs-school-wrap');
     wrap.style.display = document.getElementById('cs-state').value !== 'none' ? '' : 'none';
@@ -3659,8 +3665,6 @@ function openCalendarSettingsModal(cal) {
       selectedColor = sw.dataset.color;
     });
   });
-  $('cancel-btn').addEventListener('click', () => overlay.remove());
-  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
 
   $('save-btn').addEventListener('click', async () => {
     const name = $('cs-name').value.trim();
